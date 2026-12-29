@@ -1,184 +1,1013 @@
 
 import streamlit as st
 import pandas as pd
-from agent import BusinessAgent
 
-# Page configuration
+from agent import BusinessAgent
+from numerical_analysis import least_squares, predict_demand
+
+
+# ==================================================
+# 1. PAGE CONFIGURATION
+# ==================================================
+
 st.set_page_config(
-    page_title="AI Business Operations Agent",
+    page_title="BizPilot AI | Business Intelligence",
     page_icon="📊",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="expanded"
 )
 
-# Load business data
-agent = BusinessAgent()
-data = agent.data
 
-# Custom styling
+# ==================================================
+# 2. CUSTOM THEME
+# ==================================================
+
 st.markdown("""
 <style>
-.main {
-    background-color: #f5f7fb;
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+html, body, [class*="css"] {
+    font-family: 'Inter', sans-serif;
 }
+
+.stApp {
+    background: #0b1120;
+    color: #e5e7eb;
+}
+
 .block-container {
     padding-top: 2rem;
+    padding-bottom: 3rem;
+    max-width: 1500px;
 }
-div[data-testid="stMetric"] {
-    background-color: white;
-    padding: 18px;
+
+[data-testid="stSidebar"] {
+    background: #111a2e;
+    border-right: 1px solid #243149;
+}
+
+[data-testid="stSidebar"] h1 {
+    color: #ffffff;
+}
+
+[data-testid="stMetric"] {
+    background: #141f33;
+    border: 1px solid #273650;
+    padding: 16px 12px;
+    border-radius: 14px;
+    min-height: 115px;
+    overflow: visible;
+}
+
+[data-testid="stMetricLabel"] {
+    color: #9caec8 !important;
+    font-size: 13px !important;
+}
+
+[data-testid="stMetricValue"] {
+    color: #ffffff !important;
+    font-size: clamp(17px, 1.5vw, 26px) !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+}
+
+[data-testid="stMetricDelta"] {
+    font-size: 11px;
+}
+
+h1, h2, h3 {
+    color: #f8fafc !important;
+}
+
+p, label {
+    color: #b7c5d9;
+}
+
+div[data-testid="stDataFrame"] {
+    border: 1px solid #273650;
     border-radius: 12px;
-    border: 1px solid #e5e7eb;
+    overflow: hidden;
 }
+
+.stButton > button {
+    background: #2563eb;
+    color: white;
+    border: none;
+    border-radius: 9px;
+    padding: 0.55rem 1rem;
+    font-weight: 600;
+}
+
+.stButton > button:hover {
+    background: #1d4ed8;
+    color: white;
+    border: none;
+}
+
+div[data-testid="stChatMessage"] {
+    background: #141f33;
+    border: 1px solid #273650;
+    border-radius: 12px;
+}
+
+hr {
+    border-color: #273650;
+}
+
+.header-box {
+    background: linear-gradient(110deg, #172b4d, #172554);
+    border: 1px solid #29446d;
+    padding: 26px;
+    border-radius: 16px;
+    margin-bottom: 25px;
+}
+
+.header-box h1 {
+    font-size: 30px;
+    margin-bottom: 5px;
+}
+
+.header-box p {
+    color: #b9c9e3;
+    margin-bottom: 0;
+}
+
+.section-label {
+    color: #60a5fa;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+}
+
+.info-card {
+    background: #141f33;
+    border: 1px solid #273650;
+    border-radius: 13px;
+    padding: 20px;
+    margin-bottom: 12px;
+}
+
+.info-card h3 {
+    font-size: 17px;
+    margin-bottom: 8px;
+}
+
+.info-card p {
+    font-size: 13px;
+    color: #a7b6cc;
+    margin-bottom: 0;
+}
+
 </style>
 """, unsafe_allow_html=True)
 
-# Sidebar
-st.sidebar.title("Business Agent")
-st.sidebar.caption("Retail Management System")
 
-page = st.sidebar.radio(
-    "Navigation",
-    ["Dashboard", "Inventory", "Sales Analytics", "AI Assistant"]
-)
+# ==================================================
+# 3. LOAD BUSINESS DATA
+# ==================================================
 
-# Common calculations
-products = data.drop_duplicates("Product")
+@st.cache_resource
+def load_agent():
+    return BusinessAgent("business_data.csv")
+
+
+agent = load_agent()
+data = agent.data.copy()
+
+data["Date"] = pd.to_datetime(data["Date"])
+
+# One row per product for inventory calculations
+products = data.drop_duplicates("Product").copy()
+
+# Historical sales calculations
 total_units = int(data["Units_Sold"].sum())
 
-total_revenue = (
-    data["Units_Sold"] * data["Unit_Price"]
-).sum()
+total_revenue = float(
+    (data["Units_Sold"] * data["Unit_Price"]).sum()
+)
+
+total_cost = float(
+    (data["Units_Sold"] * data["Cost_Price"]).sum()
+)
+
+gross_profit = total_revenue - total_cost
+
+profit_margin = (
+    gross_profit / total_revenue * 100
+    if total_revenue else 0
+)
+
+total_products = len(products)
 
 low_stock = products[
     products["Stock"] <= products["Reorder_Level"]
-]
+].copy()
 
-# DASHBOARD
-if page == "Dashboard":
+healthy_stock = total_products - len(low_stock)
 
-    st.title("Business Overview")
-    st.caption("Retail Business Operations Dashboard")
+# Inventory valuation at recorded cost price
+inventory_value = float(
+    (products["Stock"] * products["Cost_Price"]).sum()
+)
 
-    col1, col2, col3 = st.columns(3)
+# Product-level sales analysis
+product_analysis = data.copy()
 
-    col1.metric("Total Products", len(products))
-    col2.metric("Units Sold", total_units)
-    col3.metric("Total Revenue", f"PKR {total_revenue:,.0f}")
+product_analysis["Revenue"] = (
+    product_analysis["Units_Sold"] *
+    product_analysis["Unit_Price"]
+)
 
-    st.subheader("Sales by Product")
+product_analysis["Cost"] = (
+    product_analysis["Units_Sold"] *
+    product_analysis["Cost_Price"]
+)
 
-    sales_chart = data.groupby(
-        "Product"
-    )["Units_Sold"].sum()
+product_analysis["Gross Profit"] = (
+    product_analysis["Revenue"] -
+    product_analysis["Cost"]
+)
 
-    st.bar_chart(sales_chart)
+product_summary = (
+    product_analysis.groupby("Product")
+    .agg(
+        Units_Sold=("Units_Sold", "sum"),
+        Revenue=("Revenue", "sum"),
+        Gross_Profit=("Gross Profit", "sum")
+    )
+    .sort_values("Revenue", ascending=False)
+)
 
-    st.subheader("Inventory Alerts")
+# Category-level analysis
+category_summary = (
+    product_analysis.groupby("Category")
+    .agg(
+        Units_Sold=("Units_Sold", "sum"),
+        Revenue=("Revenue", "sum"),
+        Gross_Profit=("Gross Profit", "sum")
+    )
+    .sort_values("Revenue", ascending=False)
+)
 
-    if low_stock.empty:
-        st.success("All products have sufficient stock.")
-    else:
-        st.warning("Some products require restocking.")
+
+# ==================================================
+# 4. REUSABLE FUNCTIONS
+# ==================================================
+
+def page_header(title, description):
+    st.markdown(f"""
+    <div class="header-box">
+        <h1>{title}</h1>
+        <p>{description}</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+
+def section_title(title, description=None):
+    st.markdown(f"### {title}")
+
+    if description:
+        st.caption(description)
+
+
+def compact_pkr(value):
+    """Format large PKR values so they fit inside metric cards."""
+
+    value = float(value)
+
+    if abs(value) >= 1_000_000:
+        return f"PKR {value / 1_000_000:.2f}M"
+
+    if abs(value) >= 1_000:
+        return f"PKR {value / 1_000:.2f}K"
+
+    return f"PKR {value:,.0f}"
+
+
+def render_assistant_response(response):
+    """
+    Display structured business results as tables.
+    Other responses are displayed as normal text.
+    """
+
+    if response.startswith("PRODUCT PERFORMANCE"):
+
+        st.markdown("### Product Performance")
+
+        display_data = product_summary.reset_index().copy()
+
+        display_data["Revenue"] = display_data["Revenue"].apply(
+            lambda x: f"PKR {x:,.0f}"
+        )
+
+        display_data["Gross_Profit"] = display_data["Gross_Profit"].apply(
+            lambda x: f"PKR {x:,.0f}"
+        )
+
         st.dataframe(
-            low_stock[
-                ["Product", "Stock", "Reorder_Level"]
-            ],
-            use_container_width=True,
+            display_data,
+            width="stretch",
             hide_index=True
         )
 
-    st.subheader("Business Dataset")
+    elif response.startswith("CATEGORY PERFORMANCE"):
 
-    st.dataframe(data, use_container_width=True)
+        st.markdown("### Category Performance")
 
-# INVENTORY
+        display_data = category_summary.reset_index().copy()
+
+        display_data["Revenue"] = display_data["Revenue"].apply(
+            lambda x: f"PKR {x:,.0f}"
+        )
+
+        display_data["Gross_Profit"] = display_data["Gross_Profit"].apply(
+            lambda x: f"PKR {x:,.0f}"
+        )
+
+        st.dataframe(
+            display_data,
+            width="stretch",
+            hide_index=True
+        )
+
+    elif (
+        response.startswith("INVENTORY ALERT")
+        or response.startswith("LOW STOCK PRODUCTS:")
+    ):
+
+        st.markdown("### Inventory Alert")
+
+        if low_stock.empty:
+
+            st.success("No products currently require restocking.")
+
+        else:
+
+            st.dataframe(
+                low_stock[
+                    ["Product", "Stock", "Reorder_Level"]
+                ],
+                width="stretch",
+                hide_index=True
+            )
+
+    elif response.startswith("Product_ID"):
+
+        st.markdown("### Product Catalogue")
+
+        catalogue = products[
+            [
+                "Product_ID",
+                "Product",
+                "Category",
+                "Stock",
+                "Reorder_Level",
+                "Unit_Price"
+            ]
+        ].copy()
+
+        catalogue["Unit_Price"] = catalogue["Unit_Price"].apply(
+            lambda x: f"PKR {x:,.0f}"
+        )
+
+        st.dataframe(
+            catalogue,
+            width="stretch",
+            hide_index=True
+        )
+
+    else:
+
+        st.markdown(response)
+
+
+# ==================================================
+# 5. SIDEBAR NAVIGATION
+# ==================================================
+
+with st.sidebar:
+
+    st.markdown("""
+    <div style="padding: 12px 0 25px 0;">
+        <div style="font-size:30px;">◈</div>
+        <h1 style="font-size:25px; margin-bottom:0;">
+            BizPilot AI
+        </h1>
+        <p style="font-size:12px; color:#8294b0;">
+            BUSINESS INTELLIGENCE PLATFORM
+        </p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.divider()
+
+    st.markdown(
+        '<p class="section-label">WORKSPACE</p>',
+        unsafe_allow_html=True
+    )
+
+    page = st.radio(
+        "Navigation",
+        [
+            "Overview",
+            "Inventory",
+            "Sales Analytics",
+            "Demand Forecasting",
+            "AI Assistant"
+        ],
+        label_visibility="collapsed"
+    )
+
+    st.divider()
+
+    st.markdown("""
+    <div style="padding:10px 0;">
+        <p style="font-size:12px;color:#8294b0;">
+            PLATFORM STATUS
+        </p>
+        <p style="color:#4ade80;font-size:13px;">
+            ● System operational
+        </p>
+        <p style="font-size:11px;color:#8294b0;">
+            Numerical engine: Least Squares
+        </p>
+    </div>
+    """, unsafe_allow_html=True)
+
+
+# ==================================================
+# 6. OVERVIEW
+# ==================================================
+
+if page == "Overview":
+
+    page_header(
+        "Business Overview",
+        "Monitor business performance, sales activity and inventory health."
+    )
+
+    st.markdown(
+        '<p class="section-label">BUSINESS PERFORMANCE</p>',
+        unsafe_allow_html=True
+    )
+
+    c1, c2, c3, c4 = st.columns(4)
+
+    c1.metric(
+        "Total Products",
+        total_products
+    )
+
+    c2.metric(
+        "Units Sold",
+        f"{total_units:,}"
+    )
+
+    c3.metric(
+        "Total Revenue",
+        compact_pkr(total_revenue),
+        help=f"Exact amount: PKR {total_revenue:,.0f}"
+    )
+
+    c4.metric(
+        "Gross Profit",
+        compact_pkr(gross_profit),
+        help=f"Exact amount: PKR {gross_profit:,.0f}"
+    )
+
+    c5, c6, c7 = st.columns(3)
+
+    c5.metric(
+        "Gross Profit Margin",
+        f"{profit_margin:.2f}%"
+    )
+
+    c6.metric(
+        "Low Stock Items",
+        len(low_stock),
+        delta="Restocking required" if len(low_stock) else "Stock healthy",
+        delta_color="inverse" if len(low_stock) else "normal"
+    )
+
+    c7.metric(
+        "Inventory Cost Value",
+        compact_pkr(inventory_value),
+        help=f"Exact amount: PKR {inventory_value:,.0f}"
+    )
+
+    st.divider()
+
+    left, right = st.columns([1.6, 1])
+
+    with left:
+
+        section_title(
+            "Product Sales Performance",
+            "Total units sold by product."
+        )
+
+        product_sales = (
+            data.groupby("Product")["Units_Sold"]
+            .sum()
+            .sort_values(ascending=False)
+        )
+
+        st.bar_chart(
+            product_sales,
+            color="#3b82f6",
+            width="stretch"
+        )
+
+    with right:
+
+        section_title("Inventory Overview")
+
+        if low_stock.empty:
+
+            st.success("All products have sufficient stock.")
+
+        else:
+
+            for _, item in low_stock.iterrows():
+
+                st.markdown(f"""
+                <div class="info-card">
+                    <h3>{item['Product']}</h3>
+                    <p>
+                        Available stock: {item['Stock']} units<br>
+                        Reorder level: {item['Reorder_Level']} units
+                    </p>
+                </div>
+                """, unsafe_allow_html=True)
+
+    st.divider()
+
+    left, right = st.columns(2)
+
+    with left:
+
+        section_title("Revenue by Category")
+
+        st.bar_chart(
+            category_summary["Revenue"],
+            color="#3b82f6",
+            width="stretch"
+        )
+
+    with right:
+
+        section_title("Gross Profit by Category")
+
+        st.bar_chart(
+            category_summary["Gross_Profit"],
+            color="#22c55e",
+            width="stretch"
+        )
+
+    st.divider()
+
+    section_title("Recent Business Records")
+
+    st.dataframe(
+        data.sort_values("Date", ascending=False).head(100),
+        width="stretch",
+        hide_index=True
+    )
+
+    st.caption(
+        "Dataset contains simulated demonstration transactions, "
+        "not verified real business transactions."
+    )
+
+
+# ==================================================
+# 7. INVENTORY MANAGEMENT
+# ==================================================
+
 elif page == "Inventory":
 
-    st.title("Inventory Management")
+    page_header(
+        "Inventory Intelligence",
+        "Monitor product availability and identify items requiring restocking."
+    )
 
     inventory = products[
-        ["Product", "Category", "Stock",
-         "Reorder_Level", "Unit_Price"]
+        [
+            "Product_ID",
+            "Product",
+            "Category",
+            "Stock",
+            "Reorder_Level",
+            "Cost_Price",
+            "Unit_Price"
+        ]
     ].copy()
+
+    inventory["Inventory Cost Value"] = (
+        inventory["Stock"] * inventory["Cost_Price"]
+    )
 
     inventory["Status"] = inventory.apply(
         lambda row: "Low Stock"
         if row["Stock"] <= row["Reorder_Level"]
-        else "Available",
+        else "Healthy",
         axis=1
     )
 
+    a, b, c, d = st.columns(4)
+
+    a.metric("Total Products", total_products)
+
+    b.metric("Healthy Stock", healthy_stock)
+
+    c.metric("Low Stock", len(low_stock))
+
+    d.metric(
+        "Inventory Cost Value",
+        compact_pkr(inventory_value),
+        help=f"Exact amount: PKR {inventory_value:,.0f}"
+    )
+
+    st.divider()
+
+    section_title("Product Inventory")
+
     st.dataframe(
         inventory,
-        use_container_width=True,
+        width="stretch",
         hide_index=True
     )
 
-    st.subheader("Stock Status")
+    st.divider()
+
+    section_title(
+        "Stock Level Analysis",
+        "Compare current stock with the reorder threshold."
+    )
+
+    stock_chart = inventory.set_index("Product")[
+        ["Stock", "Reorder_Level"]
+    ]
 
     st.bar_chart(
-        inventory.set_index("Product")[
-            ["Stock", "Reorder_Level"]
-        ]
+        stock_chart,
+        width="stretch"
     )
 
-# SALES ANALYTICS
+    if not low_stock.empty:
+
+        st.warning(
+            f"{len(low_stock)} product(s) require attention."
+        )
+
+        st.dataframe(
+            low_stock[
+                ["Product", "Stock", "Reorder_Level"]
+            ],
+            width="stretch",
+            hide_index=True
+        )
+
+    else:
+
+        st.success("All products are above their reorder levels.")
+
+
+# ==================================================
+# 8. SALES AND PROFIT ANALYTICS
+# ==================================================
+
 elif page == "Sales Analytics":
 
-    st.title("Sales Analytics")
-
-    st.metric(
-        "Total Revenue",
-        f"PKR {total_revenue:,.0f}"
+    page_header(
+        "Sales & Profit Analytics",
+        "Understand revenue, costs, profitability and category performance."
     )
 
-    st.metric("Total Units Sold", total_units)
+    c1, c2, c3, c4 = st.columns(4)
 
-    product_sales = data.groupby(
-        "Product"
-    )["Units_Sold"].sum()
+    c1.metric(
+        "Total Revenue",
+        compact_pkr(total_revenue),
+        help=f"Exact amount: PKR {total_revenue:,.0f}"
+    )
 
-    st.subheader("Product Sales Comparison")
-    st.bar_chart(product_sales)
+    c2.metric(
+        "Cost of Goods Sold",
+        compact_pkr(total_cost),
+        help=f"Exact amount: PKR {total_cost:,.0f}"
+    )
 
-    st.subheader("Daily Sales Records")
+    c3.metric(
+        "Gross Profit",
+        compact_pkr(gross_profit),
+        help=f"Exact amount: PKR {gross_profit:,.0f}"
+    )
 
-    daily_sales = data.groupby(
-        "Date"
-    )["Units_Sold"].sum()
+    c4.metric(
+        "Profit Margin",
+        f"{profit_margin:.2f}%"
+    )
 
-    st.line_chart(daily_sales)
+    st.divider()
 
-    st.subheader("Sales Details")
+    left, right = st.columns(2)
+
+    with left:
+
+        section_title("Sales by Product")
+
+        st.bar_chart(
+            product_summary["Units_Sold"],
+            width="stretch"
+        )
+
+    with right:
+
+        section_title("Revenue by Product")
+
+        st.bar_chart(
+            product_summary["Revenue"],
+            color="#3b82f6",
+            width="stretch"
+        )
+
+    st.divider()
+
+    left, right = st.columns(2)
+
+    with left:
+
+        section_title("Gross Profit by Product")
+
+        st.bar_chart(
+            product_summary["Gross_Profit"],
+            color="#22c55e",
+            width="stretch"
+        )
+
+    with right:
+
+        section_title("Revenue by Category")
+
+        st.bar_chart(
+            category_summary["Revenue"],
+            color="#8b5cf6",
+            width="stretch"
+        )
+
+    st.divider()
+
+    section_title("Daily Revenue Trend")
+
+    daily_revenue = (
+        product_analysis.groupby("Date")["Revenue"]
+        .sum()
+        .sort_index()
+    )
+
+    st.line_chart(
+        daily_revenue,
+        color="#3b82f6",
+        width="stretch"
+    )
+
+    st.divider()
+
+    section_title("Product Performance Report")
+
     st.dataframe(
-        data[["Date", "Product", "Units_Sold", "Unit_Price"]],
-        use_container_width=True,
+        product_summary.reset_index(),
+        width="stretch",
         hide_index=True
     )
 
-# AI ASSISTANT
+    st.divider()
+
+    section_title("Category Performance Report")
+
+    st.dataframe(
+        category_summary.reset_index(),
+        width="stretch",
+        hide_index=True
+    )
+
+    st.divider()
+
+    section_title("Detailed Sales Records")
+
+    st.dataframe(
+        data[
+            [
+                "Date",
+                "Product_ID",
+                "Product",
+                "Category",
+                "Units_Sold",
+                "Unit_Price",
+                "Cost_Price"
+            ]
+        ].sort_values("Date", ascending=False),
+        width="stretch",
+        hide_index=True
+    )
+
+
+# ==================================================
+# 9. DEMAND FORECASTING
+# ==================================================
+
+elif page == "Demand Forecasting":
+
+    page_header(
+        "Demand Forecasting",
+        "Predict future product demand using the Least Squares Regression Method."
+    )
+
+    st.markdown(
+        '<p class="section-label">NUMERICAL ANALYSIS ENGINE</p>',
+        unsafe_allow_html=True
+    )
+
+    selected_product = st.selectbox(
+        "Select a product",
+        products["Product"].tolist()
+    )
+
+    product_data = data[
+        data["Product"] == selected_product
+    ].sort_values("Date")
+
+    x_values = list(range(1, len(product_data) + 1))
+
+    y_values = product_data["Units_Sold"].tolist()
+
+    if len(y_values) < 2:
+
+        st.error("At least two historical observations are required.")
+
+    else:
+
+        future_day = len(product_data) + 1
+
+        intercept, slope = least_squares(
+            x_values,
+            y_values
+        )
+
+        prediction = predict_demand(
+            x_values,
+            y_values,
+            future_day
+        )
+
+        st.divider()
+
+        a, b, c = st.columns(3)
+
+        a.metric(
+            "Historical Observations",
+            len(y_values)
+        )
+
+        b.metric(
+            "Predicted Demand",
+            f"{prediction:.2f} units"
+        )
+
+        c.metric(
+            "Estimated Whole Units",
+            round(prediction)
+        )
+
+        st.divider()
+
+        section_title("Regression Analysis")
+
+        st.markdown(f"""
+        <div class="info-card">
+            <h3>Least Squares Regression Equation</h3>
+            <p>General equation: Y = a + bx</p>
+            <h3 style="color:#60a5fa;">
+                Y = {intercept:.2f} + ({slope:.2f} × X)
+            </h3>
+            <p>
+                Intercept (a): {intercept:.4f}<br>
+                Slope (b): {slope:.4f}<br>
+                Forecast period: Day {future_day}
+            </p>
+        </div>
+        """, unsafe_allow_html=True)
+
+        st.divider()
+
+        section_title(
+            "Historical Sales",
+            "Recorded units sold for the selected product."
+        )
+
+        history = pd.DataFrame({
+            "Day": x_values,
+            "Actual Sales": y_values
+        })
+
+        st.line_chart(
+            history.set_index("Day"),
+            width="stretch"
+        )
+
+        st.divider()
+
+        section_title("Forecast Summary")
+
+        st.write(
+            f"Based on the historical observations, "
+            f"the estimated demand for **{selected_product}** "
+            f"on the next day is **{prediction:.2f} units**."
+        )
+
+        st.caption(
+            "This is a linear regression estimate based on "
+            "simulated historical data. It is not a guarantee "
+            "of actual future sales and does not independently "
+            "model seasonal demand."
+        )
+
+
+# ==================================================
+# 10. AI BUSINESS ASSISTANT
+# ==================================================
+
 elif page == "AI Assistant":
 
-    st.title("AI Business Assistant")
+    page_header(
+        "AI Business Assistant",
+        "Your business operations assistant for sales, inventory and demand analysis."
+    )
 
-    st.caption(
-        "Ask questions about your shop's products, "
-        "inventory, sales and demand forecasts."
+    st.markdown(
+        '<p class="section-label">BUSINESS SUPPORT</p>',
+        unsafe_allow_html=True
     )
 
     if "messages" not in st.session_state:
         st.session_state.messages = []
 
+    top1, top2 = st.columns([4, 1])
+
+    with top1:
+        st.caption("Ask questions about your business dataset.")
+
+    with top2:
+
+        if st.button("Clear Chat", width="stretch"):
+            st.session_state.messages = []
+            st.rerun()
+
     # Display conversation history
     for message in st.session_state.messages:
 
         with st.chat_message(message["role"]):
-            st.write(message["content"])
 
-    # User input
-    prompt = st.chat_input(
-        "Ask your business question..."
-    )
+            if message["role"] == "assistant":
+                render_assistant_response(message["content"])
+            else:
+                st.markdown(message["content"])
+
+    st.markdown("#### Suggested questions")
+
+    examples = [
+        "Show me all products",
+        "Which products are low in stock?",
+        "Show total sales",
+        "Calculate gross profit",
+        "Show product performance",
+        "Show category performance",
+        "Forecast Electric Heater demand"
+    ]
+
+    cols = st.columns(2)
+
+    for i, example in enumerate(examples):
+
+        with cols[i % 2]:
+
+            if st.button(
+                example,
+                key=f"example_{i}",
+                width="stretch"
+            ):
+
+                st.session_state.pending_prompt = example
+
+    prompt = st.chat_input("Ask your business question...")
+
+    if "pending_prompt" in st.session_state:
+
+        prompt = st.session_state.pending_prompt
+        del st.session_state.pending_prompt
 
     if prompt:
 
@@ -188,7 +1017,7 @@ elif page == "AI Assistant":
         })
 
         with st.chat_message("user"):
-            st.write(prompt)
+            st.markdown(prompt)
 
         response = agent.process_request(prompt)
 
@@ -198,18 +1027,33 @@ elif page == "AI Assistant":
         })
 
         with st.chat_message("assistant"):
-            st.write(response)
+            render_assistant_response(response)
 
     st.divider()
 
-    st.subheader("Try these questions")
+    st.caption(
+        "BizPilot AI uses predefined business request handling "
+        "and numerical forecasting logic. It is not a generative "
+        "large language model."
+    )
 
-    examples = [
-        "Show me all products",
-        "Which products are low in stock?",
-        "Show total sales",
-        "Predict Electric Heater sales"
-    ]
 
-    for example in examples:
-        st.write("• " + example)
+# ==================================================
+# 11. FOOTER
+# ==================================================
+
+st.divider()
+
+st.markdown("""
+<div style="text-align:center; padding:10px;">
+    <p style="font-size:12px; color:#8294b0;">
+        BIZPILOT AI · INTELLIGENT BUSINESS OPERATIONS PLATFORM
+    </p>
+    <p style="font-size:11px; color:#64748b;">
+        Powered by Python, Streamlit, Pandas and Numerical Analysis
+    </p>
+    <p style="font-size:10px; color:#64748b;">
+        Demonstration environment · Simulated business dataset
+    </p>
+</div>
+""", unsafe_allow_html=True)
