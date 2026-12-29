@@ -1,0 +1,26 @@
+
+Date,Product,Category,Units_Sold,Stock,Reorder_Level,Unit_Price
+2026-12-01,Gas Stove,Gas Appliances,5,25,10,4500
+2026-12-02,Gas Stove,Gas Appliances,6,25,10,4500
+2026-12-03,Gas Stove,Gas Appliances,7,25,10,4500
+2026-12-04,Gas Stove,Gas Appliances,8,25,10,4500
+2026-12-05,Gas Stove,Gas Appliances,9,25,10,4500
+2026-12-06,Gas Stove,Gas Appliances,10,25,10,4500
+2026-12-01,Electric Heater,Electrical,3,8,10,3500
+2026-12-02,Electric Heater,Electrical,4,8,10,3500
+2026-12-03,Electric Heater,Electrical,5,8,10,3500
+2026-12-04,Electric Heater,Electrical,6,8,10,3500
+2026-12-05,Electric Heater,Electrical,7,8,10,3500
+2026-12-06,Electric Heater,Electrical,8,8,10,3500
+2026-12-01,Gas Pipe,Accessories,4,40,15,800
+2026-12-02,Gas Pipe,Accessories,3,40,15,800
+2026-12-03,Gas Pipe,Accessories,5,40,15,800
+2026-12-04,Gas Pipe,Accessories,4,40,15,800
+2026-12-05,Gas Pipe,Accessories,6,40,15,800
+2026-12-06,Gas Pipe,Accessories,5,40,15,800
+2026-12-01,Electric Stove,Electrical,2,12,8,5500
+2026-12-02,Electric Stove,Electrical,3,12,8,5500
+2026-12-03,Electric Stove,Electrical,4,12,8,5500
+2026-12-04,Electric Stove,Electrical,5,12,8,5500
+2026-12-05,Electric Stove,Electrical,6,12,8,5500
+2026-12-06,Electric Stove,Electrical,7,12,8,5500
