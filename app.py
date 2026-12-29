@@ -1,6 +1,7 @@
 
 import streamlit as st
 import pandas as pd
+from pathlib import Path
 
 from agent import BusinessAgent
 from numerical_analysis import least_squares, predict_demand
@@ -165,18 +166,84 @@ hr {
 
 
 # ==================================================
-# 3. LOAD BUSINESS DATA
+# 3. LOAD AND VALIDATE BUSINESS DATA
 # ==================================================
 
-@st.cache_resource
-def load_agent():
-    return BusinessAgent("business_data.csv")
+DATA_FILE = Path(__file__).resolve().parent / "business_data.csv"
+
+if not DATA_FILE.exists():
+    st.error(f"Business dataset not found: {DATA_FILE}")
+    st.stop()
+
+try:
+    # Load CSV through BusinessAgent
+    agent = BusinessAgent(str(DATA_FILE))
+
+    data = agent.data.copy()
+
+    # Clean CSV column names
+    data.columns = (
+        data.columns
+        .str.replace("\ufeff", "", regex=False)
+        .str.strip()
+    )
+
+    # Required columns
+    required_columns = [
+        "Date",
+        "Product_ID",
+        "Product",
+        "Category",
+        "Units_Sold",
+        "Unit_Price",
+        "Cost_Price",
+        "Stock",
+        "Reorder_Level"
+    ]
+
+    missing_columns = [
+        column for column in required_columns
+        if column not in data.columns
+    ]
+
+    if missing_columns:
+        st.error(
+            f"Dataset is missing required columns: {missing_columns}"
+        )
+
+        st.write(
+            "Columns actually loaded:",
+            data.columns.tolist()
+        )
+
+        st.stop()
+
+    # Convert data types
+    data["Date"] = pd.to_datetime(data["Date"])
+
+    numeric_columns = [
+        "Units_Sold",
+        "Unit_Price",
+        "Cost_Price",
+        "Stock",
+        "Reorder_Level"
+    ]
+
+    for column in numeric_columns:
+        data[column] = pd.to_numeric(
+            data[column],
+            errors="raise"
+        )
+
+except Exception as error:
+    st.error("Unable to load the business dataset.")
+    st.exception(error)
+    st.stop()
 
 
-agent = load_agent()
-data = agent.data.copy()
-
-data["Date"] = pd.to_datetime(data["Date"])
+# ==================================================
+# 4. BUSINESS CALCULATIONS
+# ==================================================
 
 # One row per product for inventory calculations
 products = data.drop_duplicates("Product").copy()
@@ -201,18 +268,19 @@ profit_margin = (
 
 total_products = len(products)
 
+# Inventory alerts
 low_stock = products[
     products["Stock"] <= products["Reorder_Level"]
 ].copy()
 
 healthy_stock = total_products - len(low_stock)
 
-# Inventory valuation at recorded cost price
+# Inventory valuation
 inventory_value = float(
     (products["Stock"] * products["Cost_Price"]).sum()
 )
 
-# Product-level sales analysis
+# Product-level analysis
 product_analysis = data.copy()
 
 product_analysis["Revenue"] = (
@@ -253,10 +321,11 @@ category_summary = (
 
 
 # ==================================================
-# 4. REUSABLE FUNCTIONS
+# 5. REUSABLE FUNCTIONS
 # ==================================================
 
 def page_header(title, description):
+
     st.markdown(f"""
     <div class="header-box">
         <h1>{title}</h1>
@@ -266,6 +335,7 @@ def page_header(title, description):
 
 
 def section_title(title, description=None):
+
     st.markdown(f"### {title}")
 
     if description:
@@ -273,7 +343,7 @@ def section_title(title, description=None):
 
 
 def compact_pkr(value):
-    """Format large PKR values so they fit inside metric cards."""
+    """Format large PKR amounts."""
 
     value = float(value)
 
@@ -287,10 +357,7 @@ def compact_pkr(value):
 
 
 def render_assistant_response(response):
-    """
-    Display structured business results as tables.
-    Other responses are displayed as normal text.
-    """
+    """Display structured assistant responses as tables."""
 
     if response.startswith("PRODUCT PERFORMANCE"):
 
@@ -341,7 +408,9 @@ def render_assistant_response(response):
 
         if low_stock.empty:
 
-            st.success("No products currently require restocking.")
+            st.success(
+                "No products currently require restocking."
+            )
 
         else:
 
@@ -384,22 +453,13 @@ def render_assistant_response(response):
 
 
 # ==================================================
-# 5. SIDEBAR NAVIGATION
+# 6. SIDEBAR NAVIGATION
 # ==================================================
 
 with st.sidebar:
 
-    st.markdown("""
-    <div style="padding: 12px 0 25px 0;">
-        <div style="font-size:30px;">◈</div>
-        <h1 style="font-size:25px; margin-bottom:0;">
-            BizPilot AI
-        </h1>
-        <p style="font-size:12px; color:#8294b0;">
-            BUSINESS INTELLIGENCE PLATFORM
-        </p>
-    </div>
-    """, unsafe_allow_html=True)
+    st.markdown("## ◈ BizPilot AI")
+    st.caption("BUSINESS INTELLIGENCE PLATFORM")
 
     st.divider()
 
@@ -422,23 +482,15 @@ with st.sidebar:
 
     st.divider()
 
-    st.markdown("""
-    <div style="padding:10px 0;">
-        <p style="font-size:12px;color:#8294b0;">
-            PLATFORM STATUS
-        </p>
-        <p style="color:#4ade80;font-size:13px;">
-            ● System operational
-        </p>
-        <p style="font-size:11px;color:#8294b0;">
-            Numerical engine: Least Squares
-        </p>
-    </div>
-    """, unsafe_allow_html=True)
+    st.caption("PLATFORM STATUS")
+
+    st.success("System operational")
+
+    st.caption("Numerical engine: Least Squares")
 
 
 # ==================================================
-# 6. OVERVIEW
+# 7. OVERVIEW
 # ==================================================
 
 if page == "Overview":
@@ -455,15 +507,9 @@ if page == "Overview":
 
     c1, c2, c3, c4 = st.columns(4)
 
-    c1.metric(
-        "Total Products",
-        total_products
-    )
+    c1.metric("Total Products", total_products)
 
-    c2.metric(
-        "Units Sold",
-        f"{total_units:,}"
-    )
+    c2.metric("Units Sold", f"{total_units:,}")
 
     c3.metric(
         "Total Revenue",
@@ -532,15 +578,19 @@ if page == "Overview":
 
             for _, item in low_stock.iterrows():
 
-                st.markdown(f"""
-                <div class="info-card">
-                    <h3>{item['Product']}</h3>
-                    <p>
-                        Available stock: {item['Stock']} units<br>
-                        Reorder level: {item['Reorder_Level']} units
-                    </p>
-                </div>
-                """, unsafe_allow_html=True)
+                with st.container(border=True):
+
+                    st.subheader(str(item["Product"]))
+
+                    st.write(
+                        f"Available stock: **{int(item['Stock'])} units**"
+                    )
+
+                    st.write(
+                        f"Reorder level: **{int(item['Reorder_Level'])} units**"
+                    )
+
+                    st.warning("Restocking required")
 
     st.divider()
 
@@ -571,7 +621,10 @@ if page == "Overview":
     section_title("Recent Business Records")
 
     st.dataframe(
-        data.sort_values("Date", ascending=False).head(100),
+        data.sort_values(
+            "Date",
+            ascending=False
+        ).head(100),
         width="stretch",
         hide_index=True
     )
@@ -583,7 +636,7 @@ if page == "Overview":
 
 
 # ==================================================
-# 7. INVENTORY MANAGEMENT
+# 8. INVENTORY MANAGEMENT
 # ==================================================
 
 elif page == "Inventory":
@@ -606,7 +659,8 @@ elif page == "Inventory":
     ].copy()
 
     inventory["Inventory Cost Value"] = (
-        inventory["Stock"] * inventory["Cost_Price"]
+        inventory["Stock"] *
+        inventory["Cost_Price"]
     )
 
     inventory["Status"] = inventory.apply(
@@ -672,11 +726,13 @@ elif page == "Inventory":
 
     else:
 
-        st.success("All products are above their reorder levels.")
+        st.success(
+            "All products are above their reorder levels."
+        )
 
 
 # ==================================================
-# 8. SALES AND PROFIT ANALYTICS
+# 9. SALES AND PROFIT ANALYTICS
 # ==================================================
 
 elif page == "Sales Analytics":
@@ -809,14 +865,17 @@ elif page == "Sales Analytics":
                 "Unit_Price",
                 "Cost_Price"
             ]
-        ].sort_values("Date", ascending=False),
+        ].sort_values(
+            "Date",
+            ascending=False
+        ),
         width="stretch",
         hide_index=True
     )
 
 
 # ==================================================
-# 9. DEMAND FORECASTING
+# 10. DEMAND FORECASTING
 # ==================================================
 
 elif page == "Demand Forecasting":
@@ -840,13 +899,17 @@ elif page == "Demand Forecasting":
         data["Product"] == selected_product
     ].sort_values("Date")
 
-    x_values = list(range(1, len(product_data) + 1))
+    x_values = list(
+        range(1, len(product_data) + 1)
+    )
 
     y_values = product_data["Units_Sold"].tolist()
 
     if len(y_values) < 2:
 
-        st.error("At least two historical observations are required.")
+        st.error(
+            "At least two historical observations are required."
+        )
 
     else:
 
@@ -888,16 +951,21 @@ elif page == "Demand Forecasting":
 
         st.markdown(f"""
         <div class="info-card">
+
             <h3>Least Squares Regression Equation</h3>
+
             <p>General equation: Y = a + bx</p>
+
             <h3 style="color:#60a5fa;">
                 Y = {intercept:.2f} + ({slope:.2f} × X)
             </h3>
+
             <p>
                 Intercept (a): {intercept:.4f}<br>
                 Slope (b): {slope:.4f}<br>
                 Forecast period: Day {future_day}
             </p>
+
         </div>
         """, unsafe_allow_html=True)
 
@@ -937,7 +1005,7 @@ elif page == "Demand Forecasting":
 
 
 # ==================================================
-# 10. AI BUSINESS ASSISTANT
+# 11. AI BUSINESS ASSISTANT
 # ==================================================
 
 elif page == "AI Assistant":
@@ -958,11 +1026,18 @@ elif page == "AI Assistant":
     top1, top2 = st.columns([4, 1])
 
     with top1:
-        st.caption("Ask questions about your business dataset.")
+
+        st.caption(
+            "Ask questions about your business dataset."
+        )
 
     with top2:
 
-        if st.button("Clear Chat", width="stretch"):
+        if st.button(
+            "Clear Chat",
+            width="stretch"
+        ):
+
             st.session_state.messages = []
             st.rerun()
 
@@ -972,9 +1047,16 @@ elif page == "AI Assistant":
         with st.chat_message(message["role"]):
 
             if message["role"] == "assistant":
-                render_assistant_response(message["content"])
+
+                render_assistant_response(
+                    message["content"]
+                )
+
             else:
-                st.markdown(message["content"])
+
+                st.markdown(
+                    message["content"]
+                )
 
     st.markdown("#### Suggested questions")
 
@@ -1002,11 +1084,14 @@ elif page == "AI Assistant":
 
                 st.session_state.pending_prompt = example
 
-    prompt = st.chat_input("Ask your business question...")
+    prompt = st.chat_input(
+        "Ask your business question..."
+    )
 
     if "pending_prompt" in st.session_state:
 
         prompt = st.session_state.pending_prompt
+
         del st.session_state.pending_prompt
 
     if prompt:
@@ -1017,6 +1102,7 @@ elif page == "AI Assistant":
         })
 
         with st.chat_message("user"):
+
             st.markdown(prompt)
 
         response = agent.process_request(prompt)
@@ -1027,6 +1113,7 @@ elif page == "AI Assistant":
         })
 
         with st.chat_message("assistant"):
+
             render_assistant_response(response)
 
     st.divider()
@@ -1039,21 +1126,25 @@ elif page == "AI Assistant":
 
 
 # ==================================================
-# 11. FOOTER
+# 12. FOOTER
 # ==================================================
 
 st.divider()
 
 st.markdown("""
 <div style="text-align:center; padding:10px;">
+
     <p style="font-size:12px; color:#8294b0;">
         BIZPILOT AI · INTELLIGENT BUSINESS OPERATIONS PLATFORM
     </p>
+
     <p style="font-size:11px; color:#64748b;">
         Powered by Python, Streamlit, Pandas and Numerical Analysis
     </p>
+
     <p style="font-size:10px; color:#64748b;">
         Demonstration environment · Simulated business dataset
     </p>
+
 </div>
 """, unsafe_allow_html=True)
